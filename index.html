@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Autonomous Proof-of-Life Monitor</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div>
+        <p class="eyebrow">SOLANA ON-CHAIN FAILSAFE</p>
+        <h1>Proof-of-Life Telemetry</h1>
+      </div>
+      <span id="status-badge" class="badge badge-loading">LOADING</span>
+    </header>
+
+    <section class="card countdown-card">
+      <div class="countdown-header">
+        <span class="label">Coarse Countdown Remaining</span>
+        <span id="days-remaining" class="days-value">-- / 180 days</span>
+      </div>
+      <div class="progress-track" aria-label="Countdown progress">
+        <div id="progress-fill" class="progress-fill" style="width: 0%;"></div>
+      </div>
+      <p class="hint">
+        Computed strictly from UTC timestamps against verified cryptographic signer activity.
+      </p>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <span class="label">State Integrity</span>
+        <div id="integrity-badge" class="integrity-pill">
+          HMAC-SHA256 Signed (Verified on Backend Runs)
+        </div>
+        <p id="hmac-preview" class="mono muted">Signature: --</p>
+      </div>
+
+      <div class="card">
+        <span class="label">Last Verified Check (UTC)</span>
+        <p id="last-checked" class="metric">--</p>
+        <p id="last-active-bucket" class="muted">Active Day Bucket: --</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <span class="label">Coarse Balance Buckets (floor(log2))</span>
+      <div id="buckets-list" class="buckets-grid">
+        <span class="muted">Awaiting initial state...</span>
+      </div>
+      <p class="hint">
+        Exact balances, addresses, mints, and transaction signatures are never stored in public state.
+      </p>
+    </section>
+
+    <footer class="footer">
+      <span id="error-banner" class="error-text" hidden></span>
+    </footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
