@@ -1,1 +1,14 @@
-{}
+{
+  "balance_buckets": {
+    "SOL": 32,
+    "spl_2db47fded802": 26
+  },
+  "days_remaining_bucket": 0.0,
+  "demo_mode": true,
+  "demo_remaining_seconds": 0,
+  "hmac_sha256": "49623f2a07f258bd517f1cebe590218ac935a1dee532c2c2ec04047390d25330",
+  "last_active_epoch_bucket": 1796689342,
+  "last_checked_utc": "2026-12-08T08:53:49Z",
+  "status": "RELEASED",
+  "window_days": 60
+}
