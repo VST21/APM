@@ -3,12 +3,12 @@
     "SOL": 32,
     "spl_2db47fded802": 26
   },
-  "days_remaining_bucket": 60,
-  "demo_mode": false,
+  "days_remaining_bucket": 0.0,
+  "demo_mode": true,
   "demo_remaining_seconds": 0,
-  "hmac_sha256": "0c24c1a218a6592ba29a68faed19f8163a2a3885147a6395ae48635d7b68a2a0",
+  "hmac_sha256": "2249b3c6ed00a14c4324e549aa1bd16cfc4358b63e51e7cbf21183471d5ecab8",
   "last_active_epoch_bucket": 1796689342,
-  "last_checked_utc": "2026-12-08T15:59:39Z",
-  "status": "HEALTHY",
+  "last_checked_utc": "2026-12-08T17:06:34Z",
+  "status": "RELEASED",
   "window_days": 60
 }
