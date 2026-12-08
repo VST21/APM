@@ -5,6 +5,92 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Autonomous Proof-of-Life Monitor</title>
   <link rel="stylesheet" href="styles.css" />
+  <style>
+    .mode-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+      padding-bottom: 0.75rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .switch-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.6rem;
+      cursor: pointer;
+      user-select: none;
+    }
+    .switch-input {
+      position: absolute;
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .switch-track {
+      position: relative;
+      width: 46px;
+      height: 24px;
+      background: #334155;
+      border-radius: 999px;
+      transition: background 0.2s ease;
+    }
+    .switch-track::after {
+      content: "";
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #f8fafc;
+      transition: transform 0.2s ease;
+    }
+    .switch-input:checked + .switch-track {
+      background: #f59e0b;
+    }
+    .switch-input:checked + .switch-track::after {
+      transform: translateX(22px);
+    }
+    .demo-controls {
+      margin-top: 0.85rem;
+      padding: 0.75rem;
+      border-radius: 8px;
+      background: rgba(245, 158, 11, 0.08);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.65rem;
+      font-size: 0.85rem;
+    }
+    .demo-controls input {
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      color: #f8fafc;
+      padding: 0.35rem 0.6rem;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      width: 210px;
+    }
+    .demo-btn {
+      background: #f59e0b;
+      color: #0f172a;
+      border: none;
+      padding: 0.4rem 0.8rem;
+      border-radius: 6px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      font-size: 0.8rem;
+    }
+    .demo-btn:hover {
+      filter: brightness(1.08);
+    }
+  </style>
 </head>
 <body>
   <main class="container">
@@ -17,13 +103,54 @@
     </header>
 
     <section class="card countdown-card">
+      <div class="mode-bar">
+        <span id="mode-label" class="label">Mode: 60-Day Production Window</span>
+        <label class="switch-wrap" title="Toggle between 60-Day Production and 3-Minute Demo">
+          <span class="muted" style="font-size: 0.8rem;">60d</span>
+          <input type="checkbox" id="demo-mode-toggle" class="switch-input" />
+          <span class="switch-track"></span>
+          <span class="muted" style="font-size: 0.8rem;">3m Demo</span>
+        </label>
+      </div>
+
       <div class="countdown-header">
-        <span class="label">Coarse Countdown Remaining</span>
-        <span id="days-remaining" class="days-value">-- / 180 days</span>
+        <span class="label">Countdown Remaining</span>
+        <span id="days-remaining" class="days-value">-- / 60 days</span>
       </div>
       <div class="progress-track" aria-label="Countdown progress">
         <div id="progress-fill" class="progress-fill" style="width: 0%;"></div>
       </div>
+
+      <div id="demo-panel" class="demo-controls" hidden>
+        <div>
+          <strong>3-Minute Demo Mode Active:</strong>
+          <span id="demo-status-text" class="muted">
+            Trigger workflow to test email dispatch after 3 mins of wallet inactivity.
+          </span>
+        </div>
+        <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+          <input
+            type="password"
+            id="session-pat-input"
+            placeholder="Optional GitHub PAT (session only)"
+            aria-label="Optional GitHub PAT for direct trigger"
+          />
+          <button type="button" id="trigger-demo-btn" class="demo-btn">
+            Trigger 3-Min Run Now
+          </button>
+          <a
+            id="fallback-actions-link"
+            href="#"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="muted"
+            style="font-size: 0.78rem; text-decoration: underline;"
+          >
+            Open GitHub Actions ↗
+          </a>
+        </div>
+      </div>
+
       <p class="hint">
         Computed strictly from UTC timestamps against verified cryptographic signer activity.
       </p>
