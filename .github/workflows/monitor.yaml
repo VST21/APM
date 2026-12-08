@@ -1,8 +1,6 @@
 name: Autonomous Proof-of-Life Monitor
 
 on:
-  schedule:
-    - cron: "0 */12 * * *" # Every 12 hours UTC
   workflow_dispatch:
 
 permissions:
@@ -29,6 +27,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Run Proof-of-Life & Drain Failsafe Monitor
+        id: run_monitor
         env:
           SOLANA_WALLET_ADDRESS: ${{ secrets.SOLANA_WALLET_ADDRESS }}
           BENEFICIARY_WEBHOOKS: ${{ secrets.BENEFICIARY_WEBHOOKS }}
@@ -37,7 +36,44 @@ jobs:
           SOLANA_RPC_URL: ${{ secrets.SOLANA_RPC_URL }}
         run: python monitor.py
 
-      - name: Commit updated state (60-day cron keep-alive)
+      - name: Inspect State for Email Trigger
+        id: check_status
+        if: always()
+        run: |
+          STATUS=$(jq -r '.status // "UNKNOWN"' data/state.json)
+          DAYS=$(jq -r '.days_remaining_bucket // "0"' data/state.json)
+          echo "status=$STATUS" >> $GITHUB_OUTPUT
+          echo "days=$DAYS" >> $GITHUB_OUTPUT
+
+      - name: Send Beneficiary Email on Release, Drain, or Tamper Alert
+        if: >-
+          always() && (
+            steps.check_status.outputs.status == 'RELEASED' ||
+            steps.check_status.outputs.status == 'ALERT' ||
+            steps.run_monitor.outcome == 'failure'
+          )
+        uses: dawidd6/action-send-mail@v24
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.SMTP_USERNAME }}
+          password: ${{ secrets.SMTP_PASSWORD }}
+          subject: "URGENT: APM Proof-of-Life Status - ${{ steps.check_status.outputs.status }}"
+          to: ${{ secrets.BENEFICIARY_EMAIL }}
+          from: "APM Monitor <${{ secrets.SMTP_USERNAME }}>"
+          body: |
+            Automated failsafe alert triggered by your APM Solana Monitor.
+
+            Status: ${{ steps.check_status.outputs.status }}
+            Days Remaining Bucket: ${{ steps.check_status.outputs.days }}
+            Workflow Outcome: ${{ steps.run_monitor.outcome }}
+
+            Recovery Payload:
+            ${{ secrets.ENCRYPTED_RECOVERY_PAYLOAD }}
+
+      - name: Commit updated state
+        if: steps.run_monitor.outcome == 'success'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
