@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Autonomous Proof-of-Life Monitor</title>
+  <title>APM — Proof-of-Life Monitor</title>
   <link rel="stylesheet" href="styles.css" />
   <style>
     .mode-bar {
@@ -15,6 +15,25 @@
       margin-bottom: 1rem;
       padding-bottom: 0.75rem;
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .controls-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.85rem;
+    }
+    .pat-input {
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      color: #f8fafc;
+      padding: 0.35rem 0.65rem;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      width: 220px;
+    }
+    .pat-input:focus {
+      outline: none;
+      border-color: #f59e0b;
     }
     .switch-wrap {
       display: inline-flex;
@@ -54,41 +73,13 @@
     .switch-input:checked + .switch-track::after {
       transform: translateX(22px);
     }
-    .demo-controls {
-      margin-top: 0.85rem;
-      padding: 0.75rem;
+    .demo-status-bar {
+      margin-top: 0.9rem;
+      padding: 0.65rem 0.85rem;
       border-radius: 8px;
       background: rgba(245, 158, 11, 0.08);
       border: 1px solid rgba(245, 158, 11, 0.3);
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.65rem;
       font-size: 0.85rem;
-    }
-    .demo-controls input {
-      background: rgba(15, 23, 42, 0.8);
-      border: 1px solid rgba(148, 163, 184, 0.3);
-      color: #f8fafc;
-      padding: 0.35rem 0.6rem;
-      border-radius: 6px;
-      font-size: 0.8rem;
-      width: 210px;
-    }
-    .demo-btn {
-      background: #f59e0b;
-      color: #0f172a;
-      border: none;
-      padding: 0.4rem 0.8rem;
-      border-radius: 6px;
-      font-weight: 600;
-      cursor: pointer;
-      text-decoration: none;
-      font-size: 0.8rem;
-    }
-    .demo-btn:hover {
-      filter: brightness(1.08);
     }
   </style>
 </head>
@@ -96,8 +87,8 @@
   <main class="container">
     <header class="header">
       <div>
-        <p class="eyebrow">SOLANA ON-CHAIN FAILSAFE</p>
-        <h1>Proof-of-Life Telemetry</h1>
+        <p class="eyebrow">APM</p>
+        <h1>Proof-of-Life Monitor</h1>
       </div>
       <span id="status-badge" class="badge badge-loading">LOADING</span>
     </header>
@@ -105,12 +96,21 @@
     <section class="card countdown-card">
       <div class="mode-bar">
         <span id="mode-label" class="label">Mode: 60-Day Production Window</span>
-        <label class="switch-wrap" title="Toggle between 60-Day Production and 3-Minute Demo">
-          <span class="muted" style="font-size: 0.8rem;">60d</span>
-          <input type="checkbox" id="demo-mode-toggle" class="switch-input" />
-          <span class="switch-track"></span>
-          <span class="muted" style="font-size: 0.8rem;">3m Demo</span>
-        </label>
+        <div class="controls-right">
+          <input
+            type="password"
+            id="session-pat-input"
+            class="pat-input"
+            placeholder="GitHub PAT (session only)"
+            aria-label="GitHub PAT for workflow trigger"
+          />
+          <label class="switch-wrap" title="Toggle between 60-Day Production and 3-Minute Demo">
+            <span class="muted" style="font-size: 0.8rem;">60d</span>
+            <input type="checkbox" id="demo-mode-toggle" class="switch-input" />
+            <span class="switch-track"></span>
+            <span class="muted" style="font-size: 0.8rem;">3m Demo</span>
+          </label>
+        </div>
       </div>
 
       <div class="countdown-header">
@@ -121,65 +121,11 @@
         <div id="progress-fill" class="progress-fill" style="width: 0%;"></div>
       </div>
 
-      <div id="demo-panel" class="demo-controls" hidden>
-        <div>
-          <strong>3-Minute Demo Mode Active:</strong>
-          <span id="demo-status-text" class="muted">
-            Trigger workflow to test email dispatch after 3 mins of wallet inactivity.
-          </span>
-        </div>
-        <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
-          <input
-            type="password"
-            id="session-pat-input"
-            placeholder="Optional GitHub PAT (session only)"
-            aria-label="Optional GitHub PAT for direct trigger"
-          />
-          <button type="button" id="trigger-demo-btn" class="demo-btn">
-            Trigger 3-Min Run Now
-          </button>
-          <a
-            id="fallback-actions-link"
-            href="#"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="muted"
-            style="font-size: 0.78rem; text-decoration: underline;"
-          >
-            Open GitHub Actions ↗
-          </a>
-        </div>
+      <div id="demo-panel" class="demo-status-bar" hidden>
+        <span id="demo-status-text" class="muted">
+          3-Minute Demo Mode Active.
+        </span>
       </div>
-
-      <p class="hint">
-        Computed strictly from UTC timestamps against verified cryptographic signer activity.
-      </p>
-    </section>
-
-    <section class="grid">
-      <div class="card">
-        <span class="label">State Integrity</span>
-        <div id="integrity-badge" class="integrity-pill">
-          HMAC-SHA256 Signed (Verified on Backend Runs)
-        </div>
-        <p id="hmac-preview" class="mono muted">Signature: --</p>
-      </div>
-
-      <div class="card">
-        <span class="label">Last Verified Check (UTC)</span>
-        <p id="last-checked" class="metric">--</p>
-        <p id="last-active-bucket" class="muted">Active Day Bucket: --</p>
-      </div>
-    </section>
-
-    <section class="card">
-      <span class="label">Coarse Balance Buckets (floor(log2))</span>
-      <div id="buckets-list" class="buckets-grid">
-        <span class="muted">Awaiting initial state...</span>
-      </div>
-      <p class="hint">
-        Exact balances, addresses, mints, and transaction signatures are never stored in public state.
-      </p>
     </section>
 
     <footer class="footer">
