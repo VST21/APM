@@ -72,10 +72,30 @@ jobs:
           echo "status=$STATUS" >> $GITHUB_OUTPUT
           echo "days=$DAYS" >> $GITHUB_OUTPUT
 
-      - name: Send Beneficiary Email on Release, Drain, or Tamper Alert
+      - name: Send Recovery Payload Email (Timer Expired)
+        if: steps.check_status.outputs.status == 'RELEASED'
+        uses: dawidd6/action-send-mail@v24
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.SMTP_USERNAME }}
+          password: ${{ secrets.SMTP_PASSWORD }}
+          subject: "APM Proof-of-Life: Timer Expired — Recovery Payload Released"
+          to: ${{ secrets.BENEFICIARY_EMAIL }}
+          from: "APM Monitor <${{ secrets.SMTP_USERNAME }}>"
+          body: |
+            Your APM Proof-of-Life inactivity window has reached 0.
+
+            Mode: ${{ github.event.inputs.demo_mode || '60_days' }}
+            Status: RELEASED
+
+            Encrypted Recovery Payload:
+            ${{ secrets.ENCRYPTED_RECOVERY_PAYLOAD }}
+
+      - name: Send Security Drain / Tamper Warning Email
         if: >-
           always() && (
-            steps.check_status.outputs.status == 'RELEASED' ||
             steps.check_status.outputs.status == 'ALERT' ||
             steps.run_monitor.outcome == 'failure'
           )
@@ -86,19 +106,17 @@ jobs:
           secure: true
           username: ${{ secrets.SMTP_USERNAME }}
           password: ${{ secrets.SMTP_PASSWORD }}
-          subject: "URGENT: APM Proof-of-Life Status - ${{ steps.check_status.outputs.status }}"
+          subject: "SECURITY ALERT: Unusual Balance Drop or Tampering Detected on APM Wallet"
           to: ${{ secrets.BENEFICIARY_EMAIL }}
           from: "APM Monitor <${{ secrets.SMTP_USERNAME }}>"
           body: |
-            Automated failsafe alert triggered by your APM Solana Monitor.
+            URGENT SECURITY WARNING: Your APM Solana monitor detected an unexpected >50% balance drop (potential wallet drain) or a state integrity failure.
 
-            Mode: ${{ github.event.inputs.demo_mode || '60_days' }}
             Status: ${{ steps.check_status.outputs.status }}
             Remaining Window: ${{ steps.check_status.outputs.days }}
             Workflow Outcome: ${{ steps.run_monitor.outcome }}
 
-            Recovery Payload:
-            ${{ secrets.ENCRYPTED_RECOVERY_PAYLOAD }}
+            Action Required: Do not rely on automated recovery—inspect the monitored wallet immediately and secure any remaining assets.
 
       - name: Commit updated state
         if: steps.run_monitor.outcome == 'success'
