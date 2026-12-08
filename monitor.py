@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Autonomous On-Chain Proof-of-Life & Drain Failsafe Monitor.
-Designed for zero-cost execution via GitHub Actions against Solana RPC.
+Supports 60-day production window and 3-minute live demo mode.
 """
 
 import hashlib
@@ -21,7 +21,8 @@ import requests
 # ---------------------------------------------------------------------------
 DEFAULT_RPC_URL = "https://api.devnet.solana.com"
 STATE_PATH = Path("data/state.json")
-DEADMAN_WINDOW_DAYS = 180
+DEADMAN_WINDOW_DAYS = 60
+DEMO_WINDOW_SECONDS = 180  # 3 minutes for live demonstration
 MAX_SIGNATURES_TO_FETCH = 25
 RPC_MAX_RETRIES = 5
 WEBHOOK_MAX_RETRIES = 3
@@ -29,24 +30,19 @@ WEBHOOK_MAX_RETRIES = 3
 SPL_TOKEN_PROGRAM_ID = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
 SPL_TOKEN_2022_PROGRAM_ID = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
 
-# Standard Solana Stake, WSOL wrap, and major DeFi program IDs excluded from
-# single-window drain false positives.
 SAFE_STAKING_AND_DEFI_PROGRAMS: Set[str] = {
-    "Stake11111111111111111111111111111111111111",  # Native Solana Stake Program
-    "So11111111111111111111111111111111111111112",  # Native Wrapped SOL (WSOL)
-    "SPoo1Ku8WFXoNDMHPsrGSTSG1Y47rzgn41SLUNakuHy",  # SPL Stake Pool
-    "MarBmsSgKXdrN1egZf5sqe1TMai9K1rChYNDJgjq7aD",  # Marinade Finance
-    "Jito4APyf642JPZPx3hGc6WWJ8zPKtRbRs4P815Awbb",  # Jito Stake Pool
-    "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",  # Jupiter v6 Aggregator
-    "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8",  # Raydium AMM v4
-    "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc",  # Orca Whirlpools
-    "KLend2g3cP87fffoy8q1mQqGKjrxjC8boSyAYavgmjD",  # Kamino Lend
+    "Stake11111111111111111111111111111111111111",
+    "So11111111111111111111111111111111111111112",
+    "SPoo1Ku8WFXoNDMHPsrGSTSG1Y47rzgn41SLUNakuHy",
+    "MarBmsSgKXdrN1egZf5sqe1TMai9K1rChYNDJgjq7aD",
+    "Jito4APyf642JPZPx3hGc6WWJ8zPKtRbRs4P815Awbb",
+    "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+    "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8",
+    "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc",
+    "KLend2g3cP87fffoy8q1mQqGKjrxjC8boSyAYavgmjD",
 }
 
 
-# ---------------------------------------------------------------------------
-# Privacy & Cryptographic Helpers
-# ---------------------------------------------------------------------------
 def compute_state_hmac(state_without_sig: Dict[str, Any], secret: str) -> str:
     canonical = json.dumps(
         state_without_sig, sort_keys=True, separators=(",", ":")
@@ -55,7 +51,6 @@ def compute_state_hmac(state_without_sig: Dict[str, Any], secret: str) -> str:
 
 
 def deterministic_epoch_jitter(secret: str) -> int:
-    """Deterministic HMAC-derived jitter in [0, 43199] seconds (< 12 hours)."""
     digest = hmac.new(
         secret.encode("utf-8"), b"epoch-jitter-v1", hashlib.sha256
     ).digest()
@@ -63,7 +58,6 @@ def deterministic_epoch_jitter(secret: str) -> int:
 
 
 def anonymize_mint(mint_address: str, secret: str) -> str:
-    """Key SPL balance buckets by a keyed hash to prevent mint fingerprinting."""
     tag = hmac.new(
         secret.encode("utf-8"), f"mint:{mint_address}".encode("utf-8"), hashlib.sha256
     ).hexdigest()[:12]
@@ -71,14 +65,12 @@ def anonymize_mint(mint_address: str, secret: str) -> str:
 
 
 def power_of_two_bucket(raw_amount: int) -> int:
-    """Coarse floor(log2(balance)) bucket; returns -1 for zero balance."""
     if raw_amount <= 0:
         return -1
     return raw_amount.bit_length() - 1
 
 
 def bucketize_epoch(unix_ts: int, secret: str) -> int:
-    """Round down to 24-hour UTC day boundary plus deterministic HMAC jitter."""
     day_floor = (int(unix_ts) // 86400) * 86400
     return day_floor + deterministic_epoch_jitter(secret)
 
@@ -87,16 +79,9 @@ def recover_epoch_from_bucket(epoch_bucket: int, secret: str) -> int:
     return int(epoch_bucket) - deterministic_epoch_jitter(secret)
 
 
-# ---------------------------------------------------------------------------
-# Sanitized Networking (Zero-Leak Error Handling)
-# ---------------------------------------------------------------------------
 def rpc_call(
     rpc_url: str, method: str, params: List[Any]
 ) -> Tuple[bool, Optional[Any]]:
-    """
-    Execute a Solana JSON-RPC call with exponential backoff on HTTP 429/5xx.
-    Logs only HTTP status codes or exception class names—never URLs or payloads.
-    """
     payload = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
     backoff = 1.5
 
@@ -122,7 +107,7 @@ def rpc_call(
             if "error" in body:
                 err_code = body["error"].get("code", "unknown")
                 print(f"[RPC] {method} JSON-RPC error code: {err_code}.")
-                if err_code == -32005:  # Rate limit / node unhealthy
+                if err_code == -32005:
                     time.sleep(backoff)
                     backoff *= 2
                     continue
@@ -148,61 +133,39 @@ def rpc_call(
 
 
 def dispatch_webhooks(webhooks_csv: str, event_payload: Dict[str, Any]) -> bool:
-    """
-    Deliver alert or recovery payload redundantly to all configured webhooks.
-    Never logs webhook URLs, payloads, or raw tracebacks.
-    """
     urls = [u.strip() for u in webhooks_csv.split(",") if u.strip()]
     if not urls:
-        print("[WEBHOOK] No beneficiary webhooks configured.")
         return False
 
     any_success = False
     for idx, url in enumerate(urls, start=1):
         backoff = 1.5
-        delivered = False
         for attempt in range(1, WEBHOOK_MAX_RETRIES + 1):
             try:
                 resp = requests.post(url, json=event_payload, timeout=15)
-                status = resp.status_code
-                if 200 <= status < 300:
-                    print(f"[WEBHOOK] Endpoint #{idx} delivered (HTTP {status}).")
-                    delivered = True
+                if 200 <= resp.status_code < 300:
+                    print(f"[WEBHOOK] Endpoint #{idx} delivered (HTTP {resp.status_code}).")
                     any_success = True
                     break
-                print(
-                    f"[WEBHOOK] Endpoint #{idx} returned HTTP {status} "
-                    f"(attempt {attempt}/{WEBHOOK_MAX_RETRIES})."
-                )
-            except requests.RequestException as exc:
-                print(
-                    f"[WEBHOOK] Endpoint #{idx} error ({type(exc).__name__}, "
-                    f"attempt {attempt}/{WEBHOOK_MAX_RETRIES})."
-                )
+            except requests.RequestException:
+                pass
             time.sleep(backoff)
             backoff *= 2
-
-        if not delivered:
-            print(f"[WEBHOOK] Endpoint #{idx} exhausted retries.")
 
     return any_success
 
 
-# ---------------------------------------------------------------------------
-# State Verification & Persistence
-# ---------------------------------------------------------------------------
 def load_and_verify_state(secret: str) -> Tuple[Optional[Dict[str, Any]], bool]:
-    """
-    Returns (state_dict_or_None, is_tampered).
-    Skips verification only on initial bootstrap when state.json does not exist.
-    """
     if not STATE_PATH.exists():
         print("[STATE] No existing state.json found; entering initial bootstrap.")
         return None, False
 
     try:
         raw = json.loads(STATE_PATH.read_text(encoding="utf-8"))
-        if not isinstance(raw, dict) or "hmac_sha256" not in raw:
+        if not isinstance(raw, dict) or len(raw) == 0:
+            print("[STATE] Empty bootstrap state.json detected.")
+            return None, False
+        if "hmac_sha256" not in raw:
             return None, True
 
         provided_sig = str(raw["hmac_sha256"])
@@ -228,14 +191,7 @@ def save_signed_state(state_without_sig: Dict[str, Any], secret: str) -> None:
     print("[STATE] Updated HMAC-signed data/state.json.")
 
 
-# ---------------------------------------------------------------------------
-# Solana On-Chain Inspection
-# ---------------------------------------------------------------------------
 def extract_all_account_keys(tx_result: Dict[str, Any]) -> Tuple[List[str], int]:
-    """
-    Extract flat base58 accountKeys and numRequiredSignatures from a
-    json-encoded v0/legacy transaction, plus loaded ALT addresses for program checks.
-    """
     tx = tx_result.get("transaction") or {}
     msg = tx.get("message") or {}
     header = msg.get("header") or {}
@@ -256,13 +212,6 @@ def extract_all_account_keys(tx_result: Dict[str, Any]) -> Tuple[List[str], int]
 def inspect_recent_transactions(
     rpc_url: str, wallet_address: str, window_start_utc: int
 ) -> Tuple[Optional[int], bool]:
-    """
-    Query recent un-errored transactions for wallet_address.
-    Returns:
-      - latest_verified_signer_block_time (int or None)
-      - recent_window_used_safe_program (bool): True if any tx since window_start_utc
-        invoked a standard Stake, WSOL wrap, or allowlisted DeFi program.
-    """
     ok, sig_list = rpc_call(
         rpc_url,
         "getSignaturesForAddress",
@@ -284,8 +233,6 @@ def inspect_recent_transactions(
         if not sig:
             continue
 
-        # Stop inspecting older transactions once we have a verified heartbeat
-        # and are past the current drain-check window.
         if (
             latest_signer_ts is not None
             and isinstance(sig_block_time, int)
@@ -299,7 +246,6 @@ def inspect_recent_transactions(
             [sig, {"encoding": "json", "maxSupportedTransactionVersion": 0}],
         )
 
-        # If pruned (null) or rate-limited after retries, skip without resetting timer.
         if not tx_ok or tx_result is None:
             continue
 
@@ -319,13 +265,10 @@ def inspect_recent_transactions(
         if not isinstance(tx_block_time, int):
             tx_block_time = sig_block_time if isinstance(sig_block_time, int) else None
 
-        # Proof-of-Life: wallet must appear in cryptographic signers slice
-        # (supports gasless/relayed transactions where accountKeys[0] is a relayer).
         if wallet_address in signers_slice and tx_block_time is not None:
             if latest_signer_ts is None or tx_block_time > latest_signer_ts:
                 latest_signer_ts = tx_block_time
 
-        # Drain False-Positive Filter: check if recent tx interacted with Stake/DeFi.
         if tx_block_time is not None and tx_block_time >= window_start_utc:
             if any(key in SAFE_STAKING_AND_DEFI_PROGRAMS for key in all_keys):
                 window_used_safe_program = True
@@ -336,10 +279,6 @@ def inspect_recent_transactions(
 def fetch_balance_buckets(
     rpc_url: str, wallet_address: str, secret: str
 ) -> Optional[Dict[str, int]]:
-    """
-    Query native SOL and SPL (Token + Token-2022) balances and return coarse
-    floor(log2(balance)) buckets keyed by 'SOL' and HMAC-anonymized mint tags.
-    """
     ok_sol, sol_res = rpc_call(rpc_url, "getBalance", [wallet_address])
     if not ok_sol or not isinstance(sol_res, dict) or "value" not in sol_res:
         print("[SOLANA] Failed to fetch native SOL balance.")
@@ -379,10 +318,6 @@ def fetch_balance_buckets(
 def detect_bucket_drop(
     prev_buckets: Dict[str, int], curr_buckets: Dict[str, int]
 ) -> bool:
-    """
-    True if native SOL or any previously tracked SPL token dropped by >= 1
-    power-of-two bucket (>50% drop or emptied) in a single check window.
-    """
     for asset_key, prev_bucket in prev_buckets.items():
         if prev_bucket < 0:
             continue
@@ -392,15 +327,13 @@ def detect_bucket_drop(
     return False
 
 
-# ---------------------------------------------------------------------------
-# Main Execution
-# ---------------------------------------------------------------------------
 def main() -> int:
     wallet_address = os.environ.get("SOLANA_WALLET_ADDRESS", "").strip()
     webhooks_csv = os.environ.get("BENEFICIARY_WEBHOOKS", "").strip()
     recovery_payload = os.environ.get("ENCRYPTED_RECOVERY_PAYLOAD", "").strip()
     hmac_secret = os.environ.get("STATE_HMAC_SECRET", "").strip()
     rpc_url = os.environ.get("SOLANA_RPC_URL", "").strip() or DEFAULT_RPC_URL
+    demo_mode = os.environ.get("DEMO_MODE", "false").strip().lower() == "true"
 
     if not wallet_address or not hmac_secret:
         print("[CONFIG] Missing required secrets (SOLANA_WALLET_ADDRESS / STATE_HMAC_SECRET).")
@@ -420,15 +353,11 @@ def main() -> int:
                 "event": "SECURITY_TAMPER_ALERT",
                 "status": "ALERT",
                 "timestamp_utc": now_iso,
-                "message": (
-                    "State integrity check failed (HMAC-SHA256 mismatch). "
-                    "Automated payload release has been aborted."
-                ),
+                "message": "State integrity check failed (HMAC-SHA256 mismatch).",
             },
         )
         return 1
 
-    # Determine previous check window start for drain false-positive inspection
     if prev_state and prev_state.get("last_checked_utc"):
         try:
             prev_checked_dt = datetime.strptime(
@@ -459,10 +388,15 @@ def main() -> int:
         effective_last_active_utc = prev_active_utc
         print("[HEARTBEAT] No newer verified signer activity in recent window.")
 
-    # 3. Anti-Drift Countdown (strict UTC elapsed math)
-    elapsed_days = (now_utc - effective_last_active_utc) / 86400.0
-    days_remaining = max(0.0, float(DEADMAN_WINDOW_DAYS) - elapsed_days)
-    days_remaining_bucket = round(days_remaining)
+    # 3. Countdown calculation (60 Days Production OR 3 Minutes Demo)
+    elapsed_seconds = max(0, now_utc - effective_last_active_utc)
+    window_seconds = DEMO_WINDOW_SECONDS if demo_mode else (DEADMAN_WINDOW_DAYS * 86400)
+    remaining_seconds = max(0, window_seconds - elapsed_seconds)
+
+    if demo_mode:
+        days_remaining_bucket = round(remaining_seconds / 60.0, 1)  # minutes remaining
+    else:
+        days_remaining_bucket = round(remaining_seconds / 86400.0)
 
     # 4. SPL-Aware Drain Protection
     curr_buckets = fetch_balance_buckets(rpc_url, wallet_address, hmac_secret)
@@ -481,15 +415,16 @@ def main() -> int:
     # 5. Determine Status & Trigger Notifications
     prev_status = (prev_state or {}).get("status", "HEALTHY")
 
-    if days_remaining == 0.0:
+    if remaining_seconds == 0:
         status = "RELEASED"
-        if prev_status != "RELEASED":
-            print("[RELEASE] Countdown reached 0 days; dispatching recovery payload.")
+        if prev_status != "RELEASED" or demo_mode:
+            print("[RELEASE] Countdown reached 0; dispatching recovery payload.")
             dispatch_webhooks(
                 webhooks_csv,
                 {
                     "event": "PROOF_OF_LIFE_RELEASED",
                     "status": "RELEASED",
+                    "demo_mode": demo_mode,
                     "timestamp_utc": now_iso,
                     "encrypted_recovery_payload": recovery_payload,
                 },
@@ -503,10 +438,7 @@ def main() -> int:
                 "status": "ALERT",
                 "timestamp_utc": now_iso,
                 "days_remaining_bucket": days_remaining_bucket,
-                "message": (
-                    "Coarse balance dropped by at least one power-of-two bucket "
-                    "without matching Stake/WSOL/DeFi program interaction."
-                ),
+                "message": "Coarse balance dropped by >=1 power-of-two bucket.",
             },
         )
     else:
@@ -516,14 +448,18 @@ def main() -> int:
     new_state = {
         "balance_buckets": effective_buckets,
         "days_remaining_bucket": days_remaining_bucket,
+        "demo_mode": demo_mode,
+        "demo_remaining_seconds": remaining_seconds if demo_mode else 0,
         "last_active_epoch_bucket": bucketize_epoch(
             effective_last_active_utc, hmac_secret
         ),
         "last_checked_utc": now_iso,
         "status": status,
+        "window_days": DEADMAN_WINDOW_DAYS,
     }
     save_signed_state(new_state, hmac_secret)
-    print(f"[DONE] Status={status}, DaysRemainingBucket={days_remaining_bucket}.")
+    mode_label = "DEMO (3m)" if demo_mode else "PROD (60d)"
+    print(f"[DONE] Mode={mode_label}, Status={status}, Remaining={days_remaining_bucket}.")
     return 0
 
 
