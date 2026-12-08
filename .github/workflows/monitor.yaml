@@ -2,6 +2,15 @@ name: Autonomous Proof-of-Life Monitor
 
 on:
   workflow_dispatch:
+    inputs:
+      demo_mode:
+        description: "Timer window mode"
+        required: true
+        default: "60_days"
+        type: choice
+        options:
+          - "60_days"
+          - "3_mins"
 
 permissions:
   contents: write
@@ -34,7 +43,25 @@ jobs:
           ENCRYPTED_RECOVERY_PAYLOAD: ${{ secrets.ENCRYPTED_RECOVERY_PAYLOAD }}
           STATE_HMAC_SECRET: ${{ secrets.STATE_HMAC_SECRET }}
           SOLANA_RPC_URL: ${{ secrets.SOLANA_RPC_URL }}
+          DEMO_MODE: ${{ github.event.inputs.demo_mode == '3_mins' && 'true' || 'false' }}
         run: python monitor.py
+
+      - name: Complete 3-Minute Demo Window if Recently Active
+        if: github.event.inputs.demo_mode == '3_mins'
+        env:
+          SOLANA_WALLET_ADDRESS: ${{ secrets.SOLANA_WALLET_ADDRESS }}
+          BENEFICIARY_WEBHOOKS: ${{ secrets.BENEFICIARY_WEBHOOKS }}
+          ENCRYPTED_RECOVERY_PAYLOAD: ${{ secrets.ENCRYPTED_RECOVERY_PAYLOAD }}
+          STATE_HMAC_SECRET: ${{ secrets.STATE_HMAC_SECRET }}
+          SOLANA_RPC_URL: ${{ secrets.SOLANA_RPC_URL }}
+          DEMO_MODE: "true"
+        run: |
+          REM=$(jq -r '.demo_remaining_seconds // 0' data/state.json)
+          if [ "$REM" -gt 0 ] && [ "$REM" -le 180 ]; then
+            echo "Demo mode active: waiting ${REM}s for 3-minute window to expire..."
+            sleep "$REM"
+            python monitor.py
+          fi
 
       - name: Inspect State for Email Trigger
         id: check_status
@@ -65,8 +92,9 @@ jobs:
           body: |
             Automated failsafe alert triggered by your APM Solana Monitor.
 
+            Mode: ${{ github.event.inputs.demo_mode || '60_days' }}
             Status: ${{ steps.check_status.outputs.status }}
-            Days Remaining Bucket: ${{ steps.check_status.outputs.days }}
+            Remaining Window: ${{ steps.check_status.outputs.days }}
             Workflow Outcome: ${{ steps.run_monitor.outcome }}
 
             Recovery Payload:
