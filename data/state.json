@@ -6,9 +6,9 @@
   "days_remaining_bucket": 40,
   "demo_mode": false,
   "demo_remaining_seconds": 0,
-  "hmac_sha256": "5815b9725a8847e68eeec293c1ffc65f51c8216e471ca45c0f7ddd43bc64cac0",
+  "hmac_sha256": "e4976f281e43c1d02052f14a5ebbc96366b6fd5a2e95d5d28696770a07a55d41",
   "last_active_epoch_bucket": 1796775742,
-  "last_checked_utc": "2026-12-29T06:30:46Z",
+  "last_checked_utc": "2026-12-29T18:31:04Z",
   "status": "HEALTHY",
   "window_days": 60
 }
